@@ -52,6 +52,18 @@ export class ImContextSettingTab extends PluginSettingTab {
 				}),
 			);
 
+		new Setting(containerEl)
+			.setName("Debug")
+			.setDesc(
+				"Show the evaluated context and decision in the status bar, and log every evaluation and IM command to the developer console.",
+			)
+			.addToggle((t) =>
+				t.setValue(settings.debug).onChange(async (v) => {
+					settings.debug = v;
+					await this.plugin.saveSettings();
+				}),
+			);
+
 		new Setting(containerEl).setHeading().setName("Input method commands");
 		new Setting(containerEl).setDesc(
 			"Commands run through the system shell. Restoring needs both \"Get current IM\" and \"Restore IM\"; leave either blank to only switch to Latin.",

@@ -104,6 +104,35 @@ Switch to Latin: ibus engine xkb:us::eng
 Restore IM:      ibus engine {{im}}
 ```
 
+### Value-style tools
+
+All three settings are full shell commands; the plugin never builds a command from a value. A tool that reports a state rather than an IM name works the same way, as long as *Get current IM* prints something *Restore IM* accepts through `{{im}}`. For example, to toggle Rime's ASCII mode with a tool whose `get` prints `true` or `false`:
+
+```
+Get current IM:  limes get --backend fcitx5-rime --mode ascii
+Switch to Latin: limes set --backend fcitx5-rime --mode ascii true
+Restore IM:      limes set --backend fcitx5-rime --mode ascii {{im}}
+```
+
+## Debugging
+
+Turn on **Debug** in the plugin settings. Then:
+
+- The status bar shows the context read at every evaluation and the resulting decision, e.g. `IM ctx: vim=normal math=yes focus=yes → LATIN (saved=rime)`. `vim=off` means Vim mode is disabled; `pending` means the IM commands for that decision are still running; `saved` is the IM that will be restored.
+- The developer console (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd>, or <kbd>Cmd</kbd>+<kbd>Opt</kbd>+<kbd>I</kbd> on macOS, then the **Console** tab) gets one `[im-context]` line per evaluation, with how the Vim mode was read (the flags on `EditorView.cm.state.vim`), and one line per command actually run: the exact command line, its exit status and trimmed stdout. These are `console.debug` messages, so enable the **Verbose** level if they are hidden.
+
+### Dry run
+
+To watch decisions without touching your IM, temporarily replace the three commands with ones that only report what would happen. On Linux:
+
+```
+Get current IM:  echo dry-run-im
+Switch to Latin: notify-send "IM context" "switch to Latin"
+Restore IM:      notify-send "IM context" "restore {{im}}"
+```
+
+Each switch then shows a desktop notification, and the console shows the command lines. Without `notify-send` (macOS, Windows), use `echo latin` and `echo restore {{im}}` and read the console. Put the real commands back afterwards.
+
 ## Limitations
 
 - On Linux, Obsidian installed from Snap or Flatpak usually cannot run the host IM tools. Use the AppImage, deb or Nix package.

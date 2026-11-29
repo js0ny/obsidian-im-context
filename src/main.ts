@@ -3,17 +3,19 @@ import { syntaxTree } from "@codemirror/language";
 import type { Tree } from "@lezer/common";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { CommandBackend } from "./command-backend";
+import { describeEvaluation } from "./debug";
 import { ImSwitcher } from "./im-switcher";
 import { mathContextAt, type Token } from "./math-context";
 import { NO_EDITOR, shouldForceLatin, type EditorSnapshot } from "./policy";
 import { mergeSettings, platformKey, type ImContextSettings, type PlatformCommands } from "./settings";
 import { ImContextSettingTab } from "./settings-tab";
+import { vimModeFromState, type VimCmState } from "./vim-mode";
 
 /** The CodeMirror 5 compatible object the Vim extension attaches to `EditorView.cm`. */
 interface VimCm {
 	on(event: "vim-mode-change", handler: (e: { mode: string }) => void): void;
 	off(event: "vim-mode-change", handler: (e: { mode: string }) => void): void;
-	state?: { vim?: { insertMode?: boolean; visualMode?: boolean; mode?: string } };
+	state?: VimCmState;
 }
 
 function* treeTokens(tree: Tree): Generator<Token> {
@@ -28,17 +30,23 @@ export default class ImContextPlugin extends Plugin {
 	private switcher!: ImSwitcher;
 	private statusBarEl!: HTMLElement;
 	private focusedView: EditorView | null = null;
-	private vimModes = new WeakMap<VimCm, string>();
 	private vimHandlers = new Map<VimCm, (e: { mode: string }) => void>();
 	private evaluateTimer: number | null = null;
 	private unloaded = false;
+	/** How the Vim mode was obtained in the last evaluation, for debug output. */
+	private vimSource = "";
+	private evaluationSeq = 0;
 
 	async onload() {
 		this.settings = mergeSettings(await this.loadData());
 		this.addSettingTab(new ImContextSettingTab(this.app, this));
 		this.statusBarEl = this.addStatusBarItem();
 
-		this.switcher = new ImSwitcher(new CommandBackend(() => this.platformCommands()), {
+		const backend = new CommandBackend(
+			() => this.platformCommands(),
+			(line) => this.debugLog(line),
+		);
+		this.switcher = new ImSwitcher(backend, {
 			isBlocked: () => this.focusedView?.composing ?? false,
 			onError: (error) => this.reportError(error),
 		});
@@ -73,6 +81,7 @@ export default class ImContextPlugin extends Plugin {
 
 	async saveSettings() {
 		await this.saveData(this.settings);
+		if (!this.settings.debug) this.statusBarEl.setText("");
 		this.requestEvaluate();
 	}
 
@@ -80,8 +89,27 @@ export default class ImContextPlugin extends Plugin {
 	 * Entry point for anything outside the editor (commands, a future window
 	 * focus hook) that wants the plugin to re-read its context.
 	 */
-	reevaluate(): Promise<void> {
-		return this.switcher.setForced(shouldForceLatin(this.readSnapshot(), this.settings));
+	async reevaluate(): Promise<void> {
+		this.vimSource = "";
+		const seq = ++this.evaluationSeq;
+		const snapshot = this.readSnapshot();
+		const settled = this.switcher.setForced(shouldForceLatin(snapshot, this.settings));
+		if (!this.settings.debug) return settled;
+		const line = describeEvaluation(snapshot, this.switcherView());
+		this.debugLog(this.vimSource ? `${line} | ${this.vimSource}` : line);
+		this.statusBarEl.setText(line);
+		await settled;
+		// The saved IM is only known once the query command has returned.
+		if (this.settings.debug && seq === this.evaluationSeq) this.statusBarEl.setText(describeEvaluation(snapshot, this.switcherView()));
+	}
+
+	private switcherView() {
+		const s = this.switcher;
+		return { desired: s.wantsForced, forced: s.isForced, savedIm: s.savedIm };
+	}
+
+	private debugLog(line: string) {
+		if (this.settings.debug) console.debug(`[im-context] ${line}`);
 	}
 
 	/**
@@ -132,9 +160,14 @@ export default class ImContextPlugin extends Plugin {
 		const vimEnabled = !!(this.app.vault as unknown as { getConfig(key: string): unknown }).getConfig("vimMode");
 		const cm = (view as unknown as { cm?: VimCm }).cm;
 		let vimMode = "normal";
-		if (vimEnabled && cm) {
-			this.watchVimMode(cm);
-			vimMode = this.vimModes.get(cm) ?? (cm.state?.vim?.insertMode ? "insert" : "normal");
+		if (vimEnabled) {
+			if (cm) this.watchVimMode(cm);
+			const live = vimModeFromState(cm?.state);
+			if (live) vimMode = live;
+			this.vimSource =
+				cm
+					? `vim read ${live ?? "nothing"} from EditorView.cm.state.vim (insertMode=${cm.state?.vim?.insertMode}, visualMode=${cm.state?.vim?.visualMode}, overwrite=${cm.state?.overwrite}, mode=${cm.state?.vim?.mode})`
+					: "vim enabled but EditorView.cm is missing; assuming normal";
 		}
 
 		const pos = view.state.selection.main.head;
@@ -144,11 +177,9 @@ export default class ImContextPlugin extends Plugin {
 
 	private watchVimMode(cm: VimCm) {
 		if (this.vimHandlers.has(cm)) return;
-		const handler = (e: { mode: string }) => {
-			if (!e?.mode) return;
-			this.vimModes.set(cm, e.mode);
-			this.requestEvaluate();
-		};
+		// Only a trigger: the mode itself is read from the adapter's flags when
+		// the deferred evaluation runs, by which time they are up to date.
+		const handler = () => this.requestEvaluate();
 		cm.on("vim-mode-change", handler);
 		this.vimHandlers.set(cm, handler);
 	}

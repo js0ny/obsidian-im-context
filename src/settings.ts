@@ -14,6 +14,7 @@ export interface ImContextSettings {
 	vimMode: boolean;
 	math: boolean;
 	statusBarErrors: boolean;
+	debug: boolean;
 }
 
 export type PlatformKey = "macos" | "windows" | "linux";
@@ -40,6 +41,7 @@ export const DEFAULT_SETTINGS: ImContextSettings = {
 	vimMode: true,
 	math: true,
 	statusBarErrors: false,
+	debug: false,
 };
 
 export function platformKey(platform: string): PlatformKey | null {

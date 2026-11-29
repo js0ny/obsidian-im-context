@@ -30,6 +30,10 @@ export class ImSwitcher {
 		private readonly hooks: ImSwitcherHooks = {},
 	) {}
 
+	get wantsForced(): boolean {
+		return this.desired;
+	}
+
 	get isForced(): boolean {
 		return this.actual;
 	}
