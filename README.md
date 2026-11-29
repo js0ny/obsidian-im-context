@@ -16,6 +16,7 @@ When neither holds, the IM that was active right before Latin was forced is rest
 - Math detection reads Obsidian's syntax tree, so an escaped `\$` and `$` inside inline code or code blocks do not count.
 - Math switching works with Vim mode disabled. Each rule can be turned off in the settings.
 - Losing editor focus (e.g. moving to the search box) releases the forced state.
+- Vim command-line prompts count as part of their editor. The `:` (ex) prompt forces Latin like Normal mode. The `/` and `?` search prompts release it, so you can search for CJK text; math context does not apply while typing in a prompt. When the prompt closes, the normal rules apply again (usually Normal → Latin).
 - IM commands run one at a time, and the plugin always converges on the most recent desired state. Nothing is switched during an IME composition; the context is re-checked when it ends.
 - The command **IM Context: Re-evaluate input method** asks the plugin to re-read its context, for use by hotkeys or other plugins.
 
@@ -118,7 +119,7 @@ Restore IM:      limes set --backend fcitx5-rime --mode ascii {{im}}
 
 Turn on **Debug** in the plugin settings. Then:
 
-- The status bar shows the context read at every evaluation and the resulting decision, e.g. `IM ctx: vim=normal math=yes focus=yes → LATIN (saved=rime)`. `vim=off` means Vim mode is disabled; `pending` means the IM commands for that decision are still running; `saved` is the IM that will be restored.
+- The status bar shows the context read at every evaluation and the resulting decision, e.g. `IM ctx: vim=normal math=yes focus=yes → LATIN (saved=rime)`. `vim=off` means Vim mode is disabled; `prompt=ex` or `prompt=search` means a Vim command-line prompt has focus; `pending` means the IM commands for that decision are still running; `saved` is the IM that will be restored.
 - The developer console (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd>, or <kbd>Cmd</kbd>+<kbd>Opt</kbd>+<kbd>I</kbd> on macOS, then the **Console** tab) gets one `[im-context]` line per evaluation, with how the Vim mode was read (the flags on `EditorView.cm.state.vim`), and one line per command actually run: the exact command line, its exit status and trimmed stdout. These are `console.debug` messages, so enable the **Verbose** level if they are hidden.
 
 ### Dry run

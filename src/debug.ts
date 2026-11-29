@@ -9,7 +9,7 @@ export interface SwitcherView {
 const yn = (b: boolean) => (b ? "yes" : "no");
 
 export function describeEvaluation(snapshot: EditorSnapshot, switcher: SwitcherView): string {
-	const vim = snapshot.vimEnabled ? snapshot.vimMode : "off";
+	const vim = !snapshot.vimEnabled ? "off" : snapshot.vimPrompt ? `${snapshot.vimMode} prompt=${snapshot.vimPrompt}` : snapshot.vimMode;
 	const target = switcher.desired ? "LATIN" : "FREE";
 	const pending = switcher.desired === switcher.forced ? "" : " pending";
 	return (

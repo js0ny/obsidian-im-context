@@ -1,3 +1,5 @@
+import type { VimPrompt } from "./vim-prompt";
+
 export interface PolicyOptions {
 	/** Force Latin while Vim is in a non-Insert mode. */
 	vimMode: boolean;
@@ -13,6 +15,8 @@ export interface EditorSnapshot {
 	/** Mode name as reported by the Vim extension, e.g. "normal", "insert". */
 	vimMode: string;
 	inMath: boolean;
+	/** A Vim command-line prompt of this editor holds focus. */
+	vimPrompt: VimPrompt | null;
 }
 
 export const NO_EDITOR: EditorSnapshot = {
@@ -20,6 +24,7 @@ export const NO_EDITOR: EditorSnapshot = {
 	vimEnabled: false,
 	vimMode: "normal",
 	inMath: false,
+	vimPrompt: null,
 };
 
 // Replace mode types text just like Insert, so it gets the same treatment;
@@ -35,6 +40,11 @@ export function shouldForceLatin(
 	options: PolicyOptions,
 ): boolean {
 	if (!snapshot.focused) return false;
+	// While typing in the prompt the editor cursor's context is irrelevant:
+	// ex commands are Latin like Normal mode, searches may need any IM.
+	if (snapshot.vimEnabled && snapshot.vimPrompt) {
+		return snapshot.vimPrompt === "ex" && options.vimMode;
+	}
 	const vimForces =
 		options.vimMode && snapshot.vimEnabled && !isTypingMode(snapshot.vimMode);
 	const mathForces = options.math && snapshot.inMath;

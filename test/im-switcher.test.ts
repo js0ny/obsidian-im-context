@@ -51,7 +51,7 @@ class FakeIm implements ImBackend {
 const BOTH: PolicyOptions = { vimMode: true, math: true };
 
 function snapshot(partial: Partial<EditorSnapshot>): EditorSnapshot {
-	return { focused: true, vimEnabled: true, vimMode: "normal", inMath: false, ...partial };
+	return { focused: true, vimEnabled: true, vimMode: "normal", inMath: false, vimPrompt: null, ...partial };
 }
 
 /** Policy + switcher, the way the plugin wires them. */
@@ -139,6 +139,43 @@ describe("mode and math overlap", () => {
 		expect(im.current).toBe("keyboard-us");
 		await update({ vimMode: "insert", inMath: false });
 		expect(im.current).toBe("rime");
+	});
+});
+
+describe("vim command-line prompts", () => {
+	it("forces Latin in an ex prompt even outside math", async () => {
+		const { im, update } = harness();
+		await update({ vimMode: "insert" });
+		await update({ vimMode: "normal", vimPrompt: "ex" });
+		expect(im.current).toBe("keyboard-us");
+	});
+
+	it("releases in a search prompt even when the editor cursor is inside math", async () => {
+		const { im, update } = harness();
+		await update({ vimMode: "normal", inMath: true });
+		expect(im.current).toBe("keyboard-us");
+		await update({ vimMode: "normal", inMath: true, vimPrompt: "search" });
+		expect(im.current).toBe("rime");
+	});
+
+	it("returns to the normal rules when the prompt closes", async () => {
+		const { im, update } = harness();
+		await update({ vimMode: "normal", vimPrompt: "search" });
+		expect(im.log).toEqual([]);
+		await update({ vimMode: "normal", vimPrompt: null });
+		expect(im.current).toBe("keyboard-us");
+		await update({ vimMode: "normal", vimPrompt: "ex" });
+		await update({ vimMode: "insert", vimPrompt: null });
+		expect(im.current).toBe("rime");
+	});
+
+	it("does not force an ex prompt when the Vim rule is off", () => {
+		expect(shouldForceLatin(snapshot({ vimPrompt: "ex" }), { vimMode: false, math: true })).toBe(false);
+	});
+
+	it("ignores a prompt when Vim is disabled", () => {
+		expect(shouldForceLatin(snapshot({ vimEnabled: false, vimPrompt: "search", inMath: true }), BOTH)).toBe(true);
+		expect(shouldForceLatin(snapshot({ vimEnabled: false, vimPrompt: "ex" }), BOTH)).toBe(false);
 	});
 });
 

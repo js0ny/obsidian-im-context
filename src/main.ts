@@ -1,7 +1,7 @@
 import { Plugin } from "obsidian";
 import { syntaxTree } from "@codemirror/language";
 import type { Tree } from "@lezer/common";
-import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 import { CommandBackend } from "./command-backend";
 import { describeEvaluation } from "./debug";
 import { ImSwitcher } from "./im-switcher";
@@ -10,6 +10,7 @@ import { NO_EDITOR, shouldForceLatin, type EditorSnapshot } from "./policy";
 import { mergeSettings, platformKey, type ImContextSettings, type PlatformCommands } from "./settings";
 import { ImContextSettingTab } from "./settings-tab";
 import { vimModeFromState, type VimCmState } from "./vim-mode";
+import { classifyPrompt, type VimPrompt } from "./vim-prompt";
 
 /** The CodeMirror 5 compatible object the Vim extension attaches to `EditorView.cm`. */
 interface VimCm {
@@ -25,11 +26,33 @@ function* treeTokens(tree: Tree): Generator<Token> {
 	}
 }
 
+/**
+ * What inside `view` holds keyboard focus: its content, or the input of a Vim
+ * command-line prompt. codemirror-vim renders `:`, `/` and `?` prompts as
+ * `<span>{prefix}<input></span>` inside a `.cm-vim-panel` panel of the editor,
+ * and the input takes focus, so `EditorView.hasFocus` alone would report the
+ * editor as unfocused while a command is typed.
+ */
+function focusTarget(view: EditorView): "content" | VimPrompt | null {
+	const doc = view.dom.ownerDocument;
+	if (!doc.hasFocus()) return null;
+	const active = doc.activeElement;
+	if (active === view.contentDOM) return "content";
+	// tagName rather than instanceof: popout windows have their own HTMLInputElement.
+	if (active?.tagName === "INPUT" && active.closest(".cm-vim-panel")?.closest(".cm-editor") === view.dom) {
+		return classifyPrompt(active.parentElement?.textContent ?? "");
+	}
+	return null;
+}
+
 export default class ImContextPlugin extends Plugin {
 	settings!: ImContextSettings;
 	private switcher!: ImSwitcher;
 	private statusBarEl!: HTMLElement;
+	/** The editor that last took focus, in its content or its Vim prompt. */
 	private focusedView: EditorView | null = null;
+	/** IME composition in a Vim prompt, which `EditorView.composing` does not see. */
+	private promptComposing = false;
 	private vimHandlers = new Map<VimCm, (e: { mode: string }) => void>();
 	private evaluateTimer: number | null = null;
 	private unloaded = false;
@@ -47,18 +70,11 @@ export default class ImContextPlugin extends Plugin {
 			(line) => this.debugLog(line),
 		);
 		this.switcher = new ImSwitcher(backend, {
-			isBlocked: () => this.focusedView?.composing ?? false,
+			isBlocked: () => this.promptComposing || (this.focusedView?.composing ?? false),
 			onError: (error) => this.reportError(error),
 		});
 
-		this.registerEditorExtension([
-			this.focusTracker(),
-			EditorView.domEventHandlers({
-				compositionend: () => {
-					this.requestEvaluate();
-				},
-			}),
-		]);
+		this.registerEditorExtension(this.focusTracker());
 
 		this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.requestEvaluate()));
 		this.app.workspace.onLayoutReady(() => this.requestEvaluate());
@@ -130,23 +146,44 @@ export default class ImContextPlugin extends Plugin {
 		const plugin = this;
 		return ViewPlugin.fromClass(
 			class {
+				private readonly listeners: [string, (e: Event) => void][];
+
 				constructor(private readonly view: EditorView) {
-					if (view.hasFocus) plugin.focusedView = view;
+					// Listen on view.dom, not contentDOM, so focus and composition
+					// inside the Vim prompt panel are seen too. Evaluation is deferred,
+					// so the transient blur while focus moves between content and
+					// prompt never reaches the IM.
+					const onFocusIn = () => {
+						if (focusTarget(view)) plugin.focusedView = view;
+						plugin.requestEvaluate();
+					};
+					const onCompositionEnd = () => {
+						plugin.promptComposing = false;
+						plugin.requestEvaluate();
+					};
+					this.listeners = [
+						["focusin", onFocusIn],
+						["focusout", () => plugin.requestEvaluate()],
+						["compositionstart", (e) => (plugin.promptComposing = e.target !== view.contentDOM)],
+						["compositionend", onCompositionEnd],
+					];
+					for (const [type, fn] of this.listeners) view.dom.addEventListener(type, fn);
+					if (focusTarget(view)) plugin.focusedView = view;
 					plugin.requestEvaluate();
 				}
 
 				update(update: ViewUpdate) {
-					if (update.focusChanged) {
-						if (update.view.hasFocus) plugin.focusedView = update.view;
-						else if (plugin.focusedView === update.view) plugin.focusedView = null;
-					}
 					if (update.focusChanged || update.selectionSet || update.docChanged) {
 						plugin.requestEvaluate();
 					}
 				}
 
 				destroy() {
-					if (plugin.focusedView === this.view) plugin.focusedView = null;
+					for (const [type, fn] of this.listeners) this.view.dom.removeEventListener(type, fn);
+					if (plugin.focusedView === this.view) {
+						plugin.focusedView = null;
+						plugin.promptComposing = false;
+					}
 					plugin.requestEvaluate();
 				}
 			},
@@ -155,7 +192,9 @@ export default class ImContextPlugin extends Plugin {
 
 	private readSnapshot(): EditorSnapshot {
 		const view = this.focusedView;
-		if (!view || !view.hasFocus) return NO_EDITOR;
+		const target = view ? focusTarget(view) : null;
+		if (!view || !target) return NO_EDITOR;
+		const vimPrompt = target === "content" ? null : target;
 
 		const vimEnabled = !!(this.app.vault as unknown as { getConfig(key: string): unknown }).getConfig("vimMode");
 		const cm = (view as unknown as { cm?: VimCm }).cm;
@@ -171,8 +210,8 @@ export default class ImContextPlugin extends Plugin {
 		}
 
 		const pos = view.state.selection.main.head;
-		const inMath = mathContextAt(treeTokens(syntaxTree(view.state)), pos) !== null;
-		return { focused: true, vimEnabled, vimMode, inMath };
+		const inMath = !vimPrompt && mathContextAt(treeTokens(syntaxTree(view.state)), pos) !== null;
+		return { focused: true, vimEnabled, vimMode, inMath, vimPrompt };
 	}
 
 	private watchVimMode(cm: VimCm) {
