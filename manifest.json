@@ -1,10 +1,10 @@
 {
-	"id": "vim-im-control",
-	"name": "Vim IM Control",
-	"version": "0.2.0",
-	"minAppVersion": "0.15.3",
-	"description": "Control Input Method (IM) when `InsertLeave` and `InsertEnter` in Vim mode. Supports macOS, Windows, and Linux.",
-	"author": "hideakitai",
-	"authorUrl": "https://github.com/hideakitai",
+	"id": "im-context",
+	"name": "IM Context",
+	"version": "0.1.0",
+	"minAppVersion": "1.0.0",
+	"description": "Switch to a Latin input method in Vim non-Insert modes and inside math. Supports macOS, Windows and Linux.",
+	"author": "js0ny",
+	"authorUrl": "https://github.com/js0ny",
 	"isDesktopOnly": true
 }
