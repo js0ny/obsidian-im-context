@@ -4,6 +4,7 @@ import type { Tree } from "@lezer/common";
 import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 import { CommandBackend } from "./command-backend";
 import { describeEvaluation } from "./debug";
+import { inlineMathEdit, isEditingInlineMath } from "./inline-math-edit";
 import { ImSwitcher } from "./im-switcher";
 import { mathContextAt, type Token } from "./math-context";
 import { NO_EDITOR, shouldForceLatin, type EditorSnapshot } from "./policy";
@@ -74,7 +75,7 @@ export default class ImContextPlugin extends Plugin {
 			onError: (error) => this.reportError(error),
 		});
 
-		this.registerEditorExtension(this.focusTracker());
+		this.registerEditorExtension([inlineMathEdit, this.focusTracker()]);
 
 		this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.requestEvaluate()));
 		this.app.workspace.onLayoutReady(() => this.requestEvaluate());
@@ -210,7 +211,8 @@ export default class ImContextPlugin extends Plugin {
 		}
 
 		const pos = view.state.selection.main.head;
-		const inMath = !vimPrompt && mathContextAt(treeTokens(syntaxTree(view.state)), pos) !== null;
+		const inMath = !vimPrompt &&
+			(isEditingInlineMath(view.state) || mathContextAt(treeTokens(syntaxTree(view.state)), pos) !== null);
 		return { focused: true, vimEnabled, vimMode, inMath, vimPrompt };
 	}
 

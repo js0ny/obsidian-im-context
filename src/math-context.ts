@@ -29,6 +29,10 @@ export function tokenClasses(name: string): Set<string> {
 	return new Set(name.split(/[_ ]+/).filter(Boolean));
 }
 
+export function hasIgnoredMathClass(classes: Set<string>): boolean {
+	return IGNORED.some((c) => classes.has(c));
+}
+
 /**
  * Whether `pos` lies between the delimiters of a formula. Positions right
  * after the opening delimiter and right before the closing one count as
@@ -48,7 +52,7 @@ export function mathContextAt(
 	for (const token of tokens) {
 		if (token.from >= pos) break;
 		const classes = tokenClasses(token.name);
-		if (IGNORED.some((c) => classes.has(c))) continue;
+		if (hasIgnoredMathClass(classes)) continue;
 		if (classes.has(MATH_BEGIN)) {
 			open = { token, kind: classes.has(DISPLAY) ? "display" : "inline" };
 		} else if (classes.has(MATH_END)) {
@@ -57,4 +61,18 @@ export function mathContextAt(
 	}
 	if (!open || open.token.to > pos) return null;
 	return { kind: open.kind, from: open.token.from };
+}
+
+/** Find the enclosing inline formula's existing delimiter pair on this line. */
+export function inlineMathPairAt(tokens: Token[], pos: number): { from: number; to: number } | null {
+	const context = mathContextAt(tokens, pos);
+	if (context?.kind !== "inline") return null;
+	for (const token of tokens) {
+		if (token.from < pos) continue;
+		const classes = tokenClasses(token.name);
+		if (hasIgnoredMathClass(classes)) continue;
+		if (classes.has(MATH_BEGIN)) break;
+		if (classes.has(MATH_END)) return { from: context.from, to: token.to };
+	}
+	return null;
 }

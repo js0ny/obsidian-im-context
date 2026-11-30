@@ -17,8 +17,23 @@ When neither holds, the IM that was active right before Latin was forced is rest
 - Math switching works with Vim mode disabled. Each rule can be turned off in the settings.
 - Losing editor focus (e.g. moving to the search box) releases the forced state.
 - Vim command-line prompts count as part of their editor. The `:` (ex) prompt forces Latin like Normal mode. The `/` and `?` search prompts release it, so you can search for CJK text; math context does not apply while typing in a prompt. When the prompt closes, the normal rules apply again (usually Normal → Latin).
-- IM commands run one at a time, and the plugin always converges on the most recent desired state. Nothing is switched during an IME composition; the context is re-checked when it ends.
+- IM commands run one at a time. An IME composition delays the next transition, and the context is re-checked when composition ends.
 - The command **IM Context: Re-evaluate input method** asks the plugin to re-read its context, for use by hotkeys or other plugins.
+
+### Input method state machine
+
+```mermaid
+stateDiagram-v2
+    state "Free" as Free
+    state "Forced Latin" as Forced
+    [*] --> Free
+    Free --> Forced: Force requested / save current IM, switch to Latin
+    Forced --> Free: Free requested / clear snapshot and restore its IM if available
+    Free --> Free: Free requested / no IM command
+    Forced --> Forced: Force still requested / retain saved IM
+```
+
+The Vim and Math rules share one saved IM for each continuous forced period.
 
 ## Installation
 
